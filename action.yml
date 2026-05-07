@@ -1,0 +1,38 @@
+# File: action.yml
+name: 'AI PR Reviewer'
+description: 'Uses Vertex AI to automatically review Pull Requests for security and logic bugs.'
+
+inputs:
+  github-token:
+    description: 'GitHub token for posting comments'
+    required: true
+  gcp-credentials-json:
+    description: 'The raw JSON string of your Google Cloud Service Account'
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Install AI Reviewer Dependencies
+      shell: bash
+      # github.action_path points to wherever this bot's code lives, even when called from another repo!
+      run: pip install -r ${{ github.action_path }}/requirements.txt
+
+    - name: Inject GCP Credentials
+      shell: bash
+      # We save the credentials into the bot's directory so it can find them
+      run: echo "${{ inputs.gcp-credentials-json }}" > ${{ github.action_path }}/gcp_credentials.json
+
+    - name: Run AI Review
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        GITHUB_REPOSITORY: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        PYTHONPATH: ${{ github.action_path }}
+      run: python -m bot.main --ci
