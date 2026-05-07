@@ -43,7 +43,6 @@ class GitHubProvider:
             tree_paths = {item.path for item in tree.tree if item.type == "blob"}
             context_parts.append("### PROJECT FILE TREE")
             
-            # Convert set to sorted list for deterministic output, limit to 1000
             paths_list = sorted(list(tree_paths))
             context_parts.append("\n".join(paths_list[:1000]))
         except Exception as e:
@@ -52,14 +51,12 @@ class GitHubProvider:
         # 2. Fetch Structural Config Files
         context_parts.append("\n### PROJECT CONFIGURATION & STANDARDS")
         for filename in STRUCTURAL_FILES:
-            # O(1) lookup prevents making slow API calls for files that don't exist
             if filename not in tree_paths:
                 continue
                 
             try:
                 content_file = self.repo.get_contents(filename, ref=self.pr.head.sha)
                 decoded_content = content_file.decoded_content.decode('utf-8', errors='replace')
-                # Unrestricted appending
                 context_parts.append(f"--- File: {filename} ---\n{decoded_content}")
             except Exception:
                 continue
@@ -67,22 +64,37 @@ class GitHubProvider:
         return "\n".join(context_parts)
 
     def post_review(self, ai_results: dict):
-        # 1. Update the PR Description on GitHub
+        # Pre-fetch existing comments to prevent spam
+        existing_issue_comments = [c.body for c in self.pr.get_issue_comments()]
+        existing_review_comments = [c.body for c in self.pr.get_review_comments()]
+
+        # 1. Handle the PR Description
         pr_desc = ai_results.get("pr_description", "")
         if pr_desc:
-            current_body = self.pr.body or ""
-            if "🤖 **AI Generated PR Description**" not in current_body:
-                new_body = f"🤖 **AI Generated PR Description**\n\n{pr_desc}\n\n---\n\n{current_body}"
+            current_body = (self.pr.body or "").strip()
+            ai_header = "🤖 **AI Generated PR Description**"
+            full_ai_desc = f"{ai_header}\n\n{pr_desc}"
+
+            # Scenario A: User left the description empty (or it only contains our previous bot message)
+            if not current_body or current_body.startswith(ai_header):
                 try:
-                    self.pr.edit(body=new_body)
-                    print("✅ Updated GitHub PR Description.")
+                    self.pr.edit(body=full_ai_desc)
+                    print("✅ Set GitHub PR Description (User left it empty).")
                 except Exception as e:
                     print(f"⚠️ Failed to update PR description: {e}")
+            
+            # Scenario B: User wrote a custom description. Don't overwrite it! Post as a comment.
+            else:
+                # Check if we already posted the description as a comment to avoid spam on new commits
+                if not any(ai_header in body for body in existing_issue_comments):
+                    try:
+                        self.pr.create_issue_comment(full_ai_desc)
+                        print("✅ Posted PR Description as a comment (Respected user's custom description).")
+                    except Exception as e:
+                        print(f"⚠️ Failed to post PR description comment: {e}")
 
         # 2. Handle Inline Comments
         inline_comments = ai_results.get("inline_comments", [])
-        existing_issue_comments = [c.body for c in self.pr.get_issue_comments()]
-        existing_review_comments = [c.body for c in self.pr.get_review_comments()]
         
         if not inline_comments:
             success_msg = f"✅ **AI Code Review:**\n*No critical security or logic issues found!*"
