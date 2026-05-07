@@ -20,13 +20,13 @@ runs:
 
     - name: Install AI Reviewer Dependencies
       shell: bash
-      # github.action_path points to wherever this bot's code lives, even when called from another repo!
       run: pip install -r ${{ github.action_path }}/requirements.txt
 
     - name: Inject GCP Credentials
       shell: bash
-      # We save the credentials into the bot's directory so it can find them
-      run: echo "${{ inputs.gcp-credentials-json }}" > ${{ github.action_path }}/gcp_credentials.json
+      env:
+        GCP_SECRET_JSON: ${{ inputs.gcp-credentials-json }}
+      run: echo "$GCP_SECRET_JSON" > ${{ github.action_path }}/gcp_credentials.json
 
     - name: Run AI Review
       shell: bash
